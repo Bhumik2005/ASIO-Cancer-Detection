@@ -12,6 +12,22 @@ export default function App() {
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState("");
 
+  const safeParseJson = async (res, endpointName) => {
+    const rawText = await res.text();
+    if (!rawText) {
+      throw new Error(
+        `Empty response from ${endpointName} (HTTP ${res.status}). Make sure Flask backend (app.py) is running.`
+      );
+    }
+    try {
+      return JSON.parse(rawText);
+    } catch {
+      throw new Error(
+        `Invalid server response from ${endpointName} (HTTP ${res.status}): ${rawText.slice(0, 120)}`
+      );
+    }
+  };
+
   const runImageScan = async (fileToScan) => {
     const targetFile = fileToScan || selectedFile;
     if (!targetFile) return null;
@@ -24,9 +40,9 @@ export default function App() {
       body: formData,
     });
 
-    const json = await res.json();
+    const json = await safeParseJson(res, "/api/v1/analyze_cell_image");
     if (!res.ok || json.status === "error") {
-      throw new Error(json.error || "Failed to analyze cell image");
+      throw new Error(json.error || `Image scan failed (HTTP ${res.status})`);
     }
 
     const data = json.data || {};
@@ -72,7 +88,10 @@ export default function App() {
       let scannedData = visionResult;
 
       // Auto-scan the selected image when no custom text is entered
-      if (selectedFile && (!textToAnalyze || textToAnalyze === DEFAULT_SAMPLE_TEXT)) {
+      if (
+        selectedFile &&
+        (!textToAnalyze || textToAnalyze === DEFAULT_SAMPLE_TEXT)
+      ) {
         scannedData = await runImageScan(selectedFile);
         if (scannedData?.cbc_summary) {
           textToAnalyze = scannedData.cbc_summary;
@@ -93,9 +112,11 @@ export default function App() {
         }),
       });
 
-      const json = await res.json();
+      const json = await safeParseJson(res, "/api/v1/analyze_blood_report");
       if (!res.ok || json.status === "error") {
-        throw new Error(json.error || "Pipeline analysis failed");
+        throw new Error(
+          json.error || `Pipeline analysis failed (HTTP ${res.status})`
+        );
       }
 
       setAnalysisResult(json.data);
